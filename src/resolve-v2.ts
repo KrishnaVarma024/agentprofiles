@@ -1,4 +1,4 @@
-import { AgentProfilesError } from "./errors.js";
+import { invariantFailure } from "./errors.js";
 import { mergeAgentProfileV2Common } from "./merge-v2.js";
 import {
   checkRequiredSectionsV2,
@@ -70,7 +70,7 @@ export function resolveAgentProfileV2(
   const selected = selectAgentProfileV2(prepared, snapshot, options);
   checkRequiredSectionsV2(selected.chain);
   const leaf = selected.chain.at(-1);
-  if (!leaf) throw new AgentProfilesError("Selected profile has no ancestry");
+  if (!leaf) invariantFailure("Selected profile has no ancestry");
   const bases = new Set(options.baseProfileIds ?? [options.fallbackProfileId]);
   const merged = mergeAgentProfileV2Common(
     selected.chain,

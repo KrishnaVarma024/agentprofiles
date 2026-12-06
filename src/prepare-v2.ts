@@ -49,12 +49,16 @@ function jsonChildren(value: unknown): unknown[] {
   if (value === null || typeof value !== "object") {
     throw new AgentProfilesError(
       "Profile registry must contain only JSON values",
+      [],
+      "registry-not-plain-json",
     );
   }
   const prototype: unknown = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null) {
     throw new AgentProfilesError(
       "Profile registry must contain plain JSON objects",
+      [],
+      "registry-not-plain-json",
     );
   }
   return Object.values(value as Record<string, unknown>);
@@ -76,7 +80,11 @@ function copyRegistryInput(value: unknown): unknown {
     JSON.stringify(value);
     return structuredClone(value);
   } catch {
-    throw new AgentProfilesError("Profile registry must be acyclic JSON data");
+    throw new AgentProfilesError(
+      "Profile registry must be acyclic JSON data",
+      [],
+      "registry-not-plain-json",
+    );
   }
 }
 
@@ -86,8 +94,13 @@ function indexProfiles(
   const result = nullPrototypeRecord<AgentProfileV2Resource>();
   for (const profile of profiles) {
     const id = profileIdV2(profile);
-    if (Object.hasOwn(result, id))
-      throw new AgentProfilesError(`Duplicate profile: ${id}`);
+    if (Object.hasOwn(result, id)) {
+      throw new AgentProfilesError(
+        `Duplicate profile: ${id}`,
+        [],
+        "profile-duplicate",
+      );
+    }
     result[id] = profile;
   }
   return result;
@@ -101,17 +114,30 @@ function buildChain(
   const seen = new Set<string>();
   let current: string | undefined = id;
   while (current !== undefined) {
-    if (seen.has(current))
-      throw new AgentProfilesError(`Profile inheritance cycle: ${current}`);
+    if (seen.has(current)) {
+      throw new AgentProfilesError(
+        `Profile inheritance cycle: ${current}`,
+        [],
+        "profile-inheritance-cycle",
+      );
+    }
     const profile: AgentProfileV2Resource | undefined = profiles[current];
-    if (!profile)
-      throw new AgentProfilesError(`Missing parent profile: ${current}`);
+    if (!profile) {
+      throw new AgentProfilesError(
+        `Missing parent profile: ${current}`,
+        [],
+        "profile-parent-missing",
+      );
+    }
     seen.add(current);
     chain.push(profile);
-    if (chain.length > 32)
+    if (chain.length > 32) {
       throw new AgentProfilesError(
         `Profile ancestry exceeds 32 resources: ${id}`,
+        [],
+        "profile-ancestry-too-deep",
       );
+    }
     current = profile.extends;
   }
   return chain.reverse();
@@ -135,6 +161,8 @@ export function requiredOwnersV2(
       if (previous !== undefined && previous !== owner.schemaVersion) {
         throw new AgentProfilesError(
           `Conflicting required owner versions: ${owner.namespace}`,
+          [],
+          "owner-version-conflict",
         );
       }
       required.set(owner.namespace, owner.schemaVersion);
@@ -155,6 +183,8 @@ export function checkRequiredSectionsV2(
     ) {
       throw new AgentProfilesError(
         `Missing required owner section: ${owner.namespace}`,
+        [],
+        "owner-section-missing",
       );
     }
   }
@@ -172,6 +202,8 @@ function prepareData(
     if (!Object.hasOwn(profiles, binding.profileId)) {
       throw new AgentProfilesError(
         `Binding names missing profile: ${binding.profileId}`,
+        [],
+        "binding-target-missing",
       );
     }
   }

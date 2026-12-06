@@ -13,6 +13,7 @@ import {
   validateAgentProfileV2,
   validateResolvedAgentProfileV2,
 } from "../src/index.js";
+import { thrownError } from "./thrown.js";
 
 const fixtures = fileURLToPath(new URL("../fixtures/v2/", import.meta.url));
 const fixture = (name: string): string =>
@@ -144,6 +145,23 @@ describe("v2 resource conformance", () => {
         parseAgentProfileV2Yaml(fixture("valid/described-model.yaml")),
       ).spec.common?.model?.id,
     ).toBe("example/model");
+  });
+
+  it("reports a stable code for each v2 validation failure", () => {
+    const authored = parseAgentProfileV2Yaml(
+      fixture("valid/realtime-child.yaml"),
+    );
+    expect(thrownError(() => validateAgentProfileV2({})).code).toBe(
+      "schema-invalid",
+    );
+    expect(thrownError(() => validateAgentProfileRegistryV2({})).code).toBe(
+      "schema-invalid",
+    );
+    const resolved = thrownError(() =>
+      validateResolvedAgentProfileV2(authored),
+    );
+    expect(resolved.code).toBe("resolved-profile-invalid");
+    expect(resolved.issues.length).toBeGreaterThan(0);
   });
 
   it("rejects anchors and multiple documents with the shared YAML parser", () => {

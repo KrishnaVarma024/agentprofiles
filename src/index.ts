@@ -1,4 +1,5 @@
 export { AgentProfilesError } from "./errors.js";
+export type { AgentProfilesErrorCode } from "./errors.js";
 export {
   parseAgentProfileRegistryYaml,
   parseAgentProfileYaml,

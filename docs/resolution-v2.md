@@ -138,6 +138,57 @@ The result and its nested values are frozen. The original caller's data is not
 frozen. Owner adapters receive raw sections and their base/profile origins so
 materialized defaults do not masquerade as explicit configuration.
 
+## Handle failures
+
+Every failure the library raises is an `AgentProfilesError` with a `code` and an
+`issues` list. Branch on `code`. Messages interpolate IDs and may be reworded.
+An error constructed without a code reports `internal-invariant`.
+
+```ts
+import { AgentProfilesError } from "agentprofiles";
+
+try {
+  resolveAgentProfileV2(prepared, context, options);
+} catch (error) {
+  if (
+    error instanceof AgentProfilesError &&
+    error.code === "binding-ambiguous"
+  ) {
+    // error.issues lists the profile IDs that tied.
+  }
+}
+```
+
+| Code                              | Stage             | `issues`                                                    |
+| --------------------------------- | ----------------- | ----------------------------------------------------------- |
+| `yaml-invalid`                    | parse             | YAML parser messages                                        |
+| `yaml-document-count`             | parse             | empty                                                       |
+| `yaml-anchors-unsupported`        | parse             | empty                                                       |
+| `schema-invalid`                  | validate, prepare | one `<JSON pointer> <message>` per violation                |
+| `registry-not-plain-json`         | prepare           | empty                                                       |
+| `profile-duplicate`               | prepare           | empty                                                       |
+| `profile-parent-missing`          | prepare           | empty                                                       |
+| `profile-inheritance-cycle`       | prepare           | empty                                                       |
+| `profile-ancestry-too-deep`       | prepare           | empty                                                       |
+| `owner-version-conflict`          | prepare           | empty                                                       |
+| `binding-target-missing`          | prepare           | empty                                                       |
+| `owner-section-missing`           | resolve           | empty                                                       |
+| `profile-unknown`                 | resolve           | empty                                                       |
+| `explicit-profile-not-applicable` | resolve           | `<profile ID>:<reason>` for the first failing profile       |
+| `baseline-not-applicable`         | resolve           | `<profile ID>:<reason>` for the first failing profile       |
+| `binding-ambiguous`               | resolve           | profile IDs of the tied bindings, in registry binding order |
+| `context-window-default-absent`   | resolve           | empty                                                       |
+| `resolved-profile-invalid`        | resolve, validate | one `<JSON pointer> <message>` per violation                |
+| `internal-invariant`              | any               | empty                                                       |
+
+A reason is `missing:<field>` for an unknown fact or `mismatch:<field>` for a
+known one that does not match, where `<field>` is the context field name, such
+as `runtime`.
+
+Preparation does not detect two bindings that can match the same request.
+`binding-ambiguous` is raised when a request matches both, so a registry that
+prepares successfully can still fail at resolution.
+
 ## Finish at the host boundary
 
 The host must load bounded pack-local files against their declaring roots and

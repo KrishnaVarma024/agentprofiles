@@ -6,11 +6,13 @@ import {
   resolveAgentProfileV2,
 } from "../src/index.js";
 import type {
+  AgentProfilesErrorCode,
   AgentProfileV2Binding,
   AgentProfileV2Common,
   AgentProfileV2Context,
   AgentProfileV2Resource,
 } from "../src/index.js";
+import { thrownError } from "./thrown.js";
 
 const context: AgentProfileV2Context = {
   providerId: "example",
@@ -50,6 +52,16 @@ function registry(
 }
 
 const fallback = { fallbackProfileId: "example/base" };
+
+function chainOf(length: number): AgentProfileV2Resource[] {
+  return Array.from({ length }, (_, index) =>
+    profile(
+      `p-${String(index)}`,
+      undefined,
+      index === 0 ? undefined : `p-${String(index - 1)}`,
+    ),
+  );
+}
 
 function explicit(profiles: readonly AgentProfileV2Resource[]) {
   return resolveAgentProfileV2(registry(profiles), context, {
@@ -102,14 +114,8 @@ describe("v2 registry preparation", () => {
   });
 
   it("rejects an ancestry deeper than the declared limit", () => {
-    const chain = Array.from({ length: 33 }, (_, index) =>
-      profile(
-        `p-${String(index)}`,
-        undefined,
-        index === 0 ? undefined : `p-${String(index - 1)}`,
-      ),
-    );
-    expect(() => registry(chain)).toThrow("exceeds 32");
+    expect(() => registry(chainOf(33))).toThrow("exceeds 32");
+    expect(registry(chainOf(32)).data.chains["example/p-31"]).toHaveLength(32);
   });
 
   it("rejects cyclic and non-JSON owner data", () => {
@@ -445,6 +451,136 @@ describe("v2 selection", () => {
       resolveAgentProfileV2(familyOnly, {}, fallback).diagnostics[0]?.reason,
     ).toBe("missing:providerId");
   });
+});
+
+describe("v2 error codes", () => {
+  type ErrorCase = readonly [
+    code: AgentProfilesErrorCode,
+    action: () => unknown,
+    issues: readonly string[],
+  ];
+  const base = profile("base");
+  const child = profile("child", undefined, "base");
+  const cyclic: Record<string, unknown> = {};
+  cyclic["self"] = cyclic;
+  const ownerData = (value: unknown) =>
+    registry([{ ...base, spec: { "example.com": value } }]);
+  const requires = (schemaVersion: number) => ({
+    requiredOwners: [{ namespace: "example.com", schemaVersion }],
+  });
+  const onlyEmbedded = { appliesTo: { runtimes: ["other"] } };
+  const ambiguous = registry(
+    [base, profile("a"), profile("b")],
+    [
+      { selector: { classId: "coding" }, profileId: "example/a" },
+      {
+        selector: { providerId: "example", canonicalModelFamilyId: "family" },
+        profileId: "example/b",
+      },
+    ],
+  );
+
+  const cases: readonly ErrorCase[] = [
+    ["registry-not-plain-json", () => ownerData(cyclic), []],
+    ["registry-not-plain-json", () => ownerData({ value: undefined }), []],
+    ["registry-not-plain-json", () => ownerData({ value: new Date(0) }), []],
+    ["profile-duplicate", () => registry([base, base]), []],
+    [
+      "profile-parent-missing",
+      () => registry([profile("orphan", undefined, "missing")]),
+      [],
+    ],
+    [
+      "profile-inheritance-cycle",
+      () =>
+        registry([
+          profile("base", undefined, "child"),
+          profile("child", undefined, "base"),
+        ]),
+      [],
+    ],
+    ["profile-ancestry-too-deep", () => registry(chainOf(33)), []],
+    [
+      "owner-version-conflict",
+      () =>
+        registry([
+          { ...base, ...requires(1) },
+          { ...child, ...requires(2) },
+        ]),
+      [],
+    ],
+    [
+      "owner-section-missing",
+      () =>
+        resolveAgentProfileV2(
+          registry([{ ...base, ...requires(1) }]),
+          context,
+          fallback,
+        ),
+      [],
+    ],
+    [
+      "binding-target-missing",
+      () =>
+        registry(
+          [base],
+          [{ selector: { classId: "coding" }, profileId: "example/missing" }],
+        ),
+      [],
+    ],
+    [
+      "profile-unknown",
+      () =>
+        resolveAgentProfileV2(registry([base]), context, {
+          ...fallback,
+          explicit: { profileId: "example/missing", source: "agent-explicit" },
+        }),
+      [],
+    ],
+    [
+      "explicit-profile-not-applicable",
+      () => explicit([base, { ...child, ...onlyEmbedded }]),
+      ["example/child:mismatch:runtime"],
+    ],
+    [
+      "baseline-not-applicable",
+      () =>
+        resolveAgentProfileV2(
+          registry([{ ...base, ...onlyEmbedded }]),
+          {},
+          fallback,
+        ),
+      ["example/base:missing:runtime"],
+    ],
+    [
+      "binding-ambiguous",
+      () => resolveAgentProfileV2(ambiguous, context, fallback),
+      ["example/a", "example/b"],
+    ],
+    [
+      "context-window-default-absent",
+      () =>
+        explicit([
+          profile("base", {
+            model: { limits: { contextWindows: [{ id: "a", tokens: 100 }] } },
+          }),
+          profile(
+            "child",
+            { model: { limits: { defaultContextWindow: "missing" } } },
+            "base",
+          ),
+        ]),
+      [],
+    ],
+  ];
+
+  for (const [code, action, issues] of cases) {
+    it(`reports ${code}`, () => {
+      const error = thrownError(action);
+      expect(error.code).toBe(code);
+      expect(error.issues).toEqual(issues);
+    });
+  }
 });
 
 describe("v2 common materialization", () => {

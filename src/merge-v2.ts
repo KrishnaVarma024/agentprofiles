@@ -1,4 +1,4 @@
-import { AgentProfilesError } from "./errors.js";
+import { AgentProfilesError, invariantFailure } from "./errors.js";
 import { profileIdV2, profileOriginV2 } from "./prepare-v2.js";
 import type { AgentProfileV2Origin } from "./resolve-v2-types.js";
 import type {
@@ -45,7 +45,7 @@ function mergeablePaths(): ReadonlySet<string> {
       visit(child, `${path}/${key}`);
   };
   const common = definitions["common"];
-  if (!common) throw new AgentProfilesError("Missing common schema definition");
+  if (!common) invariantFailure("Missing common schema definition");
   visit(common, "");
   return paths;
 }
@@ -141,6 +141,8 @@ function validateContextWindows(
   ) {
     throw new AgentProfilesError(
       "Default context window is absent from the resolved options",
+      [],
+      "context-window-default-absent",
     );
   }
 }
@@ -156,8 +158,7 @@ export function mergeAgentProfileV2Common(
   let common: AgentProfileV2Common | undefined;
   const origins: Record<string, AgentProfileV2Origin> = {};
   const leaf = chain.at(-1);
-  if (!leaf)
-    throw new AgentProfilesError("Cannot resolve an empty profile ancestry");
+  if (!leaf) invariantFailure("Cannot resolve an empty profile ancestry");
   for (const profile of chain) {
     if (profile.spec.common === undefined) continue;
     const id = profileIdV2(profile);

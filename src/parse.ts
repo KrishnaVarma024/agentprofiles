@@ -40,19 +40,31 @@ function parseSingleYamlDocument(source: string): unknown {
   const document = documents.shift();
 
   if (!document || documents.length > 0) {
-    throw new AgentProfilesError("Expected exactly one YAML document");
+    throw new AgentProfilesError(
+      "Expected exactly one YAML document",
+      [],
+      "yaml-document-count",
+    );
   }
 
   const parserIssues = [...document.errors, ...document.warnings].map(
     (issue) => issue.message,
   );
   if (parserIssues.length > 0) {
-    throw new AgentProfilesError("Invalid Agent Profile YAML", parserIssues);
+    throw new AgentProfilesError(
+      "Invalid Agent Profile YAML",
+      parserIssues,
+      "yaml-invalid",
+    );
   }
 
   visit(document, (_key, node) => {
     if (isNode(node) && node.anchor) {
-      throw new AgentProfilesError("YAML anchors are not supported");
+      throw new AgentProfilesError(
+        "YAML anchors are not supported",
+        [],
+        "yaml-anchors-unsupported",
+      );
     }
   });
 

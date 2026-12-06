@@ -11,6 +11,8 @@ import {
   validateAgentProfile,
   validateAgentProfileRegistry,
 } from "../src/index.js";
+import { invariantFailure } from "../src/errors.js";
+import { thrownError } from "./thrown.js";
 
 const fixtureRoot = fileURLToPath(new URL("../fixtures/v1/", import.meta.url));
 
@@ -69,6 +71,38 @@ spec:
 `;
     expect(() => parseAgentProfileYaml(source)).toThrow(
       "Invalid Agent Profile YAML",
+    );
+  });
+
+  it("reports a stable code for each parse failure", () => {
+    const source = readFixture("valid/domain-extension.yaml");
+    const failure = (input: string) =>
+      thrownError(() => parseAgentProfileYaml(input));
+    expect(failure(`${source}\n---\n${source}`)).toMatchObject({
+      code: "yaml-document-count",
+      issues: [],
+    });
+    expect(
+      failure(source.replace("metadata:", "metadata: &identity")),
+    ).toMatchObject({
+      code: "yaml-anchors-unsupported",
+      issues: [],
+    });
+    const invalid = failure("metadata: [");
+    expect(invalid.code).toBe("yaml-invalid");
+    expect(invalid.issues.length).toBeGreaterThan(0);
+    const schema = failure("{}");
+    expect(schema.code).toBe("schema-invalid");
+    expect(schema.issues.length).toBeGreaterThan(0);
+  });
+
+  it("reports internal-invariant for failures no input can cause", () => {
+    const error = thrownError(() => invariantFailure("broken"));
+    expect(error.code).toBe("internal-invariant");
+    expect(error.message).toBe("broken");
+    expect(error.issues).toEqual([]);
+    expect(new AgentProfilesError("legacy call shape", ["x"]).code).toBe(
+      "internal-invariant",
     );
   });
 

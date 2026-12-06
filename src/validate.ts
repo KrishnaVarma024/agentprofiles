@@ -9,7 +9,11 @@ import registrySchemaJson from "../schemas/v1/registry.schema.json" with { type:
 import agentProfileV2SchemaJson from "../schemas/v2/agent-profile.schema.json" with { type: "json" };
 import registryV2SchemaJson from "../schemas/v2/registry.schema.json" with { type: "json" };
 import resolvedAgentProfileV2SchemaJson from "../schemas/v2/resolved-profile.schema.json" with { type: "json" };
-import { AgentProfilesError } from "./errors.js";
+import {
+  AgentProfilesError,
+  type AgentProfilesErrorCode,
+  invariantFailure,
+} from "./errors.js";
 import type { AgentProfileRegistry, AgentProfileResource } from "./types.js";
 import type {
   AgentProfileV2Registry,
@@ -92,6 +96,7 @@ export function validateResolvedAgentProfileV2(
     ),
     value,
     "Invalid resolved Agent Profile v2",
+    "resolved-profile-invalid",
   );
   return value as ResolvedAgentProfileV2Resource;
 }
@@ -110,9 +115,7 @@ export function validateAgentProfileRegistry(
 
 function requireValidator(schemaId: string): ValidateFunction {
   const validator = ajv.getSchema(schemaId);
-  if (!validator) {
-    throw new AgentProfilesError(`Missing bundled schema: ${schemaId}`);
-  }
+  if (!validator) invariantFailure(`Missing bundled schema: ${schemaId}`);
   return validator;
 }
 
@@ -120,9 +123,10 @@ function validate(
   validator: ValidateFunction,
   value: unknown,
   message: string,
+  code: AgentProfilesErrorCode = "schema-invalid",
 ): asserts value {
   if (!validator(value)) {
-    throw new AgentProfilesError(message, formatErrors(validator.errors));
+    throw new AgentProfilesError(message, formatErrors(validator.errors), code);
   }
 }
 

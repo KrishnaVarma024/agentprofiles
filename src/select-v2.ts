@@ -1,4 +1,4 @@
-import { AgentProfilesError } from "./errors.js";
+import { AgentProfilesError, invariantFailure } from "./errors.js";
 import { profileIdV2 } from "./prepare-v2.js";
 import type { PreparedAgentProfileRegistryV2 } from "./prepare-v2.js";
 import type {
@@ -159,7 +159,13 @@ function chainFor(
   id: string,
 ): readonly AgentProfileV2Resource[] {
   const chain = prepared.data.chains[id];
-  if (!chain) throw new AgentProfilesError(`Unknown profile: ${id}`);
+  if (!chain) {
+    throw new AgentProfilesError(
+      `Unknown profile: ${id}`,
+      [],
+      "profile-unknown",
+    );
+  }
   return chain;
 }
 
@@ -195,8 +201,13 @@ function explicitSelection(
   if (!options.explicit) return undefined;
   const chain = chainFor(prepared, options.explicit.profileId);
   const failure = ancestryFailure(chain, context);
-  if (failure)
-    throw new AgentProfilesError("Explicit profile does not apply", [failure]);
+  if (failure) {
+    throw new AgentProfilesError(
+      "Explicit profile does not apply",
+      [failure],
+      "explicit-profile-not-applicable",
+    );
+  }
   return { chain, source: options.explicit.source, diagnostics: [] };
 }
 
@@ -216,10 +227,13 @@ function automaticSelection(
   if (candidates.length === 0) {
     const chain = chainFor(prepared, fallback);
     const failure = ancestryFailure(chain, context);
-    if (failure)
-      throw new AgentProfilesError("Baseline profile does not apply", [
-        failure,
-      ]);
+    if (failure) {
+      throw new AgentProfilesError(
+        "Baseline profile does not apply",
+        [failure],
+        "baseline-not-applicable",
+      );
+    }
     return { chain, source: "baseline", diagnostics };
   }
   return highestTierSelection(prepared, candidates, diagnostics);
@@ -237,11 +251,12 @@ function highestTierSelection(
     throw new AgentProfilesError(
       `Ambiguous profile bindings at tier ${String(tier)}`,
       matches.map((match) => match.profileId),
+      "binding-ambiguous",
     );
   }
   const sources = ["baseline", "artifact", "model", "class", "size"] as const;
   const source = sources[tier];
-  if (!source) throw new AgentProfilesError("Invalid profile selection tier");
+  if (!source) invariantFailure("Invalid profile selection tier");
   return {
     chain: chainFor(prepared, selected.profileId),
     source,
